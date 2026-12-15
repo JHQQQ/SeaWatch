@@ -8,6 +8,75 @@ import java.io.*;
 import static java.nio.charset.StandardCharsets.UTF_8;
 
 class SeaWatch {
+    // Fixed classroom account. Sessions are private to this running server.
+    private static final String USER = "admin";
+    private static final String PASSWORD = "SeaWatch2023";
+    private static final int LIFETIME = 8 * 3600;
+    private static final Map<String, Instant> sessions = new java.util.concurrent.ConcurrentHashMap<>();
+
+    static String sessionId(HttpExchange ex) {
+        String cookies = ex.getRequestHeaders().getFirst("Cookie");
+        for (String cookie : Objects.toString(cookies, "").split(";")) {
+            String value = cookie.trim();
+            if (value.startsWith("sw_session=")) return value.substring("sw_session=".length());
+        }
+        return "";
+    }
+
+    static void respond(HttpExchange ex, int status, String body) throws IOException {
+        byte[] bytes = body.getBytes(UTF_8);
+        ex.getResponseHeaders().set("Content-Type", "text/plain;charset=UTF-8");
+        ex.sendResponseHeaders(status, bytes.length);
+        try (var out = ex.getResponseBody()) { out.write(bytes); }
+    }
+
+    static void api(HttpExchange ex, List<Row> rows) throws IOException {
+        ex.getResponseHeaders().set("Cache-Control", "no-store");
+        Instant now = Instant.now();
+        sessions.values().removeIf(expiry -> !expiry.isAfter(now));
+        String token = sessionId(ex);
+        String cookieOptions = "; Path=/api; HttpOnly; SameSite=Strict; Max-Age=";
+        switch (ex.getRequestMethod() + " " + ex.getRequestURI().getPath()) {
+            case "GET /api/session" -> respond(ex, 200, sessions.containsKey(token) ? USER : "anonymous");
+            case "POST /api/login" -> {
+                byte[] body = ex.getRequestBody().readNBytes(1025);
+                if (body.length > 1024) {
+                    respond(ex, 413, "Input too long");
+                    return;
+                }
+                var fields = new HashMap<String, String>();
+                try {
+                    for (String pair : new String(body, UTF_8).split("&")) {
+                        String[] kv = pair.split("=", 2);
+                        if (kv.length == 2) fields.put(kv[0], URLDecoder.decode(kv[1], UTF_8));
+                    }
+                } catch (IllegalArgumentException e) {
+                    respond(ex, 400, "Invalid form");
+                    return;
+                }
+                if (!USER.equals(fields.get("username")) || !PASSWORD.equals(fields.get("password"))) {
+                    respond(ex, 401, "Invalid credentials");
+                    return;
+                }
+                sessions.remove(token);
+                String id = UUID.randomUUID().toString();
+                sessions.put(id, now.plusSeconds(LIFETIME));
+                ex.getResponseHeaders().set("Set-Cookie", "sw_session=" + id + cookieOptions + LIFETIME);
+                respond(ex, 200, USER);
+            }
+            case "POST /api/logout" -> {
+                sessions.remove(token);
+                ex.getResponseHeaders().set("Set-Cookie", "sw_session=" + cookieOptions + "0");
+                respond(ex, 200, "OK");
+            }
+            case "GET /api/observations" -> {
+                if (sessions.containsKey(token)) query(ex, rows);
+                else respond(ex, 401, "Login required");
+            }
+            default -> respond(ex, 404, "Not found");
+        }
+    }
+
     record Row(Instant time, double[] values, boolean[] filled) {
         String csv() {
             var out = new StringJoiner(",").add(time.toString());
@@ -95,7 +164,7 @@ class SeaWatch {
     public static void main(String[] args) throws IOException {
         var rows = load();
         var server = HttpServer.create(new InetSocketAddress("127.0.0.1",8080),0);
-        server.createContext("/api/observations", ex -> query(ex,rows));
+        server.createContext("/api/", ex -> api(ex,rows));
         server.start();
         System.out.println("SeaWatch :8080 / " + rows.size() + " observations");
     }

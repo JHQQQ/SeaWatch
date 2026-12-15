@@ -2,12 +2,33 @@
 import csv
 import statistics
 from pathlib import Path
-from urllib.request import urlopen
+from http.cookiejar import CookieJar
+from urllib.request import build_opener, HTTPCookieProcessor
 from urllib.error import HTTPError
 
 
+api = "http://localhost:5173/api/"
+client = build_opener(HTTPCookieProcessor(CookieJar()))
+
+
+def rejected(path, data=None):
+    try:
+        client.open(api + path, data, timeout=5)
+    except HTTPError as error:
+        assert error.code == 401
+    else:
+        raise AssertionError("Expected 401 for " + path)
+
+
+rejected("observations")
+rejected("login", b"username=admin&password=wrong")
+with client.open(api + "login", b"username=admin&password=SeaWatch2023", timeout=5) as res:
+    assert res.read() == b"admin"
+    assert "HttpOnly" in res.headers["Set-Cookie"]
+
+
 def query(params=""):
-    with urlopen("http://localhost:5173/api/observations" + params, timeout=5) as response:
+    with client.open(api + "observations" + params, timeout=5) as response:
         return list(csv.DictReader(response.read().decode().splitlines()))
 
 
@@ -42,4 +63,6 @@ except HTTPError as e:
     assert e.code == 400
 else:
     raise AssertionError("Expected invalid date rejection")
+client.open(api + "logout", b"", timeout=5).close()
+rejected("observations")
 print(len(rows), "rows,", count, "filled cells, date and statistics checks passed")
