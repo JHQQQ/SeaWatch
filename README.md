@@ -11,6 +11,8 @@ cd SeaWatch-backed
 java SeaWatch.java
 ```
 
+也可以直接在仓库根目录运行 `java SeaWatch-backed/SeaWatch.java`。在 IntelliJ IDEA 中打开整个 SeaWatch 项目，运行 `SeaWatch.java` 的 `main` 方法。工作目录（Working directory）可设为 `$PROJECT_DIR$` 或 `$PROJECT_DIR$/SeaWatch-backed`。请保留 `SeaWatch-backed/noaa_41049_2023-01_hourly_lab.csv`，无需复制到 `out` 目录。启动成功时控制台显示 `SeaWatch :8080 / 744 observations`。
+
 前端使用 Vue 3 和 ECharts。首次运行或锁文件变更时执行 npm ci。
 
 ```sh

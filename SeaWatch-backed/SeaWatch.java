@@ -87,8 +87,28 @@ class SeaWatch {
     }
 
     static String header;
+
+    static Path observationFile() throws IOException {
+        String name = "noaa_41049_2023-01_hourly_lab.csv";
+        Path cwd = Path.of("").toAbsolutePath().normalize();
+        Path local = cwd.resolve(name);
+        if (Files.isRegularFile(local)) return local;
+
+        // IDEA may launch from the project root or a nested output directory.
+        for (Path dir = cwd; dir != null; dir = dir.getParent()) {
+            Path backend = dir.resolve("SeaWatch-backed");
+            if (Files.isRegularFile(backend.resolve("SeaWatch.java"))) {
+                Path csv = backend.resolve(name);
+                if (Files.isRegularFile(csv)) return csv;
+                throw new NoSuchFileException(csv.toString(), null, "请恢复后端目录中的观测数据文件");
+            }
+        }
+        throw new NoSuchFileException(name, null,
+            "当前工作目录为 " + cwd + "，请从项目根目录或 SeaWatch-backed 目录启动");
+    }
+
     static List<Row> load() throws IOException {
-        var lines = Files.readAllLines(Path.of("noaa_41049_2023-01_hourly_lab.csv"));
+        var lines = Files.readAllLines(observationFile());
         String fields = lines.removeFirst().replace("\uFEFF", "");
         header = fields + ",wave_median_3h_m,pressure_z,pressure_minmax," +
             Arrays.stream(fields.split(",")).skip(1).map(f -> f + "_filled").collect(Collectors.joining(","));
